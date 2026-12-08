@@ -251,6 +251,47 @@ namespace LoMSaveManager.Tests
                 Check.Equal(0, warnings.Count);
             }));
 
+            test("a_rewrite_by_the_game_keeps_name_and_category_only_through_a_ticket", () => TestStamps.WithFolder((folder, warnings) =>
+            {
+                // Game 1.0.6001.4: SaveSystem.SetSaveTags rewrites the whole .dat (new bytes, usually a new length).
+                TestStamps.PutSave(folder, "001", 500, seed: 1);
+                TestStamps.PutSave(folder, "002", 500, seed: 2);
+                TestStamps.PutSave(folder, "003", 500, seed: 3);
+                var session = SaveSession.Open(folder, warnings.Add);
+                session.ListKeys(null);
+                var cat = session.Catalog.CreateCategory("主線");
+                session.Catalog.SetName("001", "告白前");
+                session.Catalog.Assign("001", cat);
+                session.Catalog.SetName("002", "沒有票根");
+                session.Persist();
+
+                var ticket = session.BeforeRewrite("001");
+                var a = TestStamps.PutSave(folder, "001", 540, seed: 11);
+                session.AfterRewrite(ticket);
+                Check.Equal("告白前", session.Catalog.NameOf("001"));
+                Check.Equal(cat, session.Catalog.CategoryOf("001"));
+                var onDisk = Store(folder).Load();
+                Check.Equal(TestStamps.Sha256OfFile(a), onDisk.Slots["001"].Sha256);
+                Check.Equal("告白前", SaveSession.Open(folder, warnings.Add).Catalog.NameOf("001"));
+
+                // A save nobody named or filed stays uncategorized after its tags change.
+                var plain = session.BeforeRewrite("003");
+                TestStamps.PutSave(folder, "003", 520, seed: 13);
+                session.AfterRewrite(plain);
+                Check.Null(session.Catalog.CategoryOf("003"));
+                Check.Null(session.Catalog.NameOf("003"));
+
+                // Slots that are not manual saves have nothing to keep.
+                Check.Null(session.BeforeRewrite("auto"));
+                session.AfterRewrite(null);
+
+                // Why the ticket matters: the same rewrite without one reads as a replaced file and drops the name.
+                TestStamps.PutSave(folder, "002", 540, seed: 12);
+                session.ListKeys(null);
+                Check.Null(session.Catalog.NameOf("002"));
+                Check.Equal(0, warnings.Count);
+            }));
+
             test("scan_failure_after_an_own_write_keeps_the_name", () => TestStamps.WithFolder((folder, warnings) =>
             {
                 var a = TestStamps.PutSave(folder, "001", 500, seed: 1);

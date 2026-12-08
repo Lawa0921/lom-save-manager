@@ -19,6 +19,7 @@ namespace LoMSaveManager.Tests
             OwnWriteTests.Run(Test);
             SaveSessionTests.Run(Test);
             SlotListPlanTests.Run(Test);
+            RowButtonLayoutTests.Run(Test);
             CategoryControllerTests.Run(Test);
             PendingCategoryTests.Run(Test);
             FocusRulesTests.Run(Test);

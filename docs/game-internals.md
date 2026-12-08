@@ -1,6 +1,6 @@
 # 活俠傳 (Legend of Mortal) 存讀檔內部結構參考
 
-- 對象版本：Steam `release_1.0.6001.0`；Unity `2020.3.49f1`（`globalgamemanagers` BuildSettings）；Mono 後端。
+- 對象版本：Steam `release_1.0.6001.0`（下文的行號與 prefab 編號取自這版；`release_1.0.6001.4` 的差異見第 7 節）；Unity `2020.3.49f1`（`globalgamemanagers` BuildSettings）；Mono 後端。
 - 已安裝 BepInEx：`6.0.0-be.697`（`BepInEx\core\BepInEx.Unity.Mono.dll` ProductVersion）。
 - 調查日期：2026-11-09。全部為唯讀調查，未啟動遊戲，未修改遊戲或存檔資料夾。
 
@@ -324,3 +324,16 @@ SaveSlotPanel: string _slot="001"; Text _slotText; Text[] _titleText; Text[] _ti
   - `MenuPanel`：`SaveButtonClick()`、`LoadButtonClick()`（private，在 Awake 時以 AddListener 掛上）
   - `TitleManager`：`OpenSlot()`、`CloseSlot()`、`ContinueGame()`
 - 其他：`SceneController.Instance.IsPrepare`、`LoadCurrentScene()`、`LoadStory()`、`LoadTitle()`；`MissionManagerData.Instance.UpdateCheckMissions()`；`SoundManager.Instance.StopMusic()`。
+
+## 7. `release_1.0.6001.4` 的差異（存檔標籤）[2026-12-08 反編譯 + 實機]
+
+- 插件用到的 64 個必要成員都還在，簽章沒變。
+- 新類別：`SaveTagEditPanel`（標籤編輯窗，掛在 `LoadGamePanel` 底下）、`SaveTagListView`（列上的標籤 chips）、`SaveSlotHeightFitter`（有標籤時把列撐高）、`SaveTagToggle`。
+- `LoadSlotPanel` 多了 `_tagButton`（物件名 `SaveTag`，Button）和 `_tagListView`；`LoadGamePanel` 多了 `_tagAction` / `OpenTagPanel`。存檔面板的列（`SaveSlotPanel`）會顯示標籤 chips，但沒有標籤鈕。
+- `SaveSystem.SetSaveTags(string, IEnumerable<string>)`：把標籤寫進 `GameSave.Tags`（OptionalField）並**重寫整個 `.dat`**，所以檔案長度、SHA-256、mtime 都會變。
+- 標籤編輯窗按確定後，遊戲在同一個 callback 裡先呼叫 `SetSaveTags`、再呼叫該列的 `Setup()`（把列還原成遊戲自己的文字）。
+- 插件的對應（0.1.3）：
+  - `SetSaveTags` 是**選用** hook（找不到就不 patch，舊版遊戲照常）；prefix/postfix 用 own-write ticket 包住，重寫後的檔保留名稱和分類（`SaveSession.BeforeRewrite` / `AfterRewrite`）。
+  - postfix 之後下一幀重畫面板（`ManagedPanel.RefreshSoon`），蓋掉遊戲那次 `Setup()`。
+  - 列上按鈕由 `RowButtonLayout` 排：有標籤鈕時四顆（命名／移動／標籤／刪除），否則三顆。
+  - 複製列（分類欄、移動對話框）時，`UiClone.Strip` 先把標籤鈕和標籤列刪掉。

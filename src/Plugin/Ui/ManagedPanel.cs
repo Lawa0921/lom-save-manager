@@ -268,6 +268,9 @@ namespace LoMSaveManager
         private void OnDisable()
         {
             _dwell.Cancel();
+            // A queued redraw dies with the panel's coroutines; the next open rebuilds the list anyway.
+            _refreshQueued = false;
+            _refreshFocusKey = null;
             // The panel closed: close any dialog (it resumes the paused hotkeys) and leave manage mode.
             foreach (var dialog in Dialogs()) if (dialog != null) dialog.Close(false);
             Managing = false;
@@ -428,6 +431,45 @@ namespace LoMSaveManager
                 LastRefreshMs = watch.Elapsed.TotalMilliseconds;
             }
         }
+
+        /// <summary>
+        /// Redraws on the next frame: for a change the game finishes after the hook that reports it (its tag editor
+        /// resets the edited row to the game's own texts right after writing the tags).
+        /// </summary>
+        /// <param name="focusKey">The save whose 標籤 button gets the focus after the redraw (the rows are reused in
+        /// order, so a save that changed place would otherwise leave the focus on another save's button); null to
+        /// leave the focus alone.</param>
+        public void RefreshSoon(string focusKey = null)
+        {
+            if (!isActiveAndEnabled) return;
+            if (focusKey != null) _refreshFocusKey = focusKey;
+            if (_refreshQueued) return;
+            _refreshQueued = true;
+            StartCoroutine(RefreshNextFrame());
+        }
+
+        private System.Collections.IEnumerator RefreshNextFrame()
+        {
+            yield return null;
+            _refreshQueued = false;
+            var focusKey = _refreshFocusKey;
+            _refreshFocusKey = null;
+            Run(Refresh);
+            if (focusKey != null) Run(() => FocusTagOf(focusKey));
+        }
+
+        private void FocusTagOf(string key)
+        {
+            var index = IndexOfKey(key);
+            if (index < 0 || index >= _rows.Count) return;
+            var row = _rows[index];
+            var tag = row.NativeTag;
+            Select(tag != null && tag.gameObject.activeInHierarchy ? tag : RowStop(row));
+            Reveal(row.Root.transform as RectTransform);
+        }
+
+        private bool _refreshQueued;
+        private string _refreshFocusKey;
 
         private bool IsFixedSelection
         {

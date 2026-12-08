@@ -21,7 +21,14 @@ namespace LoMSaveManager
         {
             "LoadSlotPanel", "SaveSlotPanel", "LoadGameSlot", "RecentSaveSlotPanel", "AutoSaveSlotPanel", "CommonPanel",
             "LoadGamePanel", "SaveGamePanel", "ScrollRectAutoScroll", "GamepadIconController",
+            "SaveSlotHeightFitter", "SaveTagListView",
         };
+
+        // Game 1.0.6001.4 gave the slot rows a 標籤 button and a tag list (fields of the row scripts). A copy is never
+        // a save row, so both objects are removed from it.
+        private static readonly string[] TagPartFields = { "_tagButton", "_tagListView" };
+        private const System.Reflection.BindingFlags AnyInstance =
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
 
         public static readonly Color Gold = Hex("#D9B077");
         public static readonly Color TextColor = Hex("#D8D5D5");
@@ -54,6 +61,8 @@ namespace LoMSaveManager
         /// <summary>Removes game logic and scene-bound button calls from a copy.</summary>
         public static void Strip(GameObject copy)
         {
+            foreach (var part in TagParts(copy))
+                if (part != null && part != copy) Object.DestroyImmediate(part);
             foreach (var component in copy.GetComponentsInChildren<Component>(true))
             {
                 if (component == null) continue;
@@ -63,6 +72,30 @@ namespace LoMSaveManager
             }
             foreach (var button in copy.GetComponentsInChildren<Button>(true))
                 button.onClick = new Button.ButtonClickedEvent();
+        }
+
+        /// <summary>The save-tag objects under a copy: what the row scripts' tag fields point at, and any tag list.</summary>
+        private static List<GameObject> TagParts(GameObject copy)
+        {
+            var parts = new List<GameObject>();
+            foreach (var component in copy.GetComponentsInChildren<Component>(true))
+            {
+                if (component == null) continue;
+                var type = component.GetType();
+                if (type.Name == "SaveTagListView")
+                {
+                    parts.Add(component.gameObject);
+                    continue;
+                }
+                if (!GameLogic.Contains(type.Name)) continue;
+                foreach (var name in TagPartFields)
+                {
+                    var field = type.GetField(name, AnyInstance);
+                    var value = field == null ? null : field.GetValue(component) as Component;
+                    if (value != null && value.transform.IsChildOf(copy.transform)) parts.Add(value.gameObject);
+                }
+            }
+            return parts;
         }
 
         /// <summary>Removes the components that would overwrite a text with a translation (fonts stay localized).</summary>

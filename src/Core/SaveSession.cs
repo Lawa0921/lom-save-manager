@@ -353,6 +353,25 @@ namespace LoMSaveManager
             return Catalog.BeginOwnWrite(slot, ScanManualSaves());
         }
 
+        /// <summary>
+        /// Before the game rewrites an existing manual save in place without saving the game again (game 1.0.6001.4:
+        /// SaveSystem.SetSaveTags rewrites the whole .dat to store the save's tags). Null for slots that are not manual.
+        /// </summary>
+        public OwnWriteTicket BeforeRewrite(string slot)
+        {
+            return BeforeSave(slot);
+        }
+
+        /// <summary>
+        /// After that rewrite: the slot keeps its name and category and only its stamp is refreshed, so the new bytes
+        /// are not mistaken for a replaced file. A save without a record stays uncategorized whatever category a
+        /// panel has pending. A null ticket does nothing.
+        /// </summary>
+        public void AfterRewrite(OwnWriteTicket ticket)
+        {
+            AfterSave(ticket, null);
+        }
+
         /// <summary>After SaveSystem.SaveGameData(slot) returned: records the write and persists. A null ticket does nothing.</summary>
         /// <param name="categoryIdIfNew">The category a brand-new save goes to (the save panel's current selection), or null.</param>
         public void AfterSave(OwnWriteTicket ticket, string categoryIdIfNew)

@@ -90,6 +90,25 @@ namespace LoMSaveManager
             return Active() ? ManagedPanel.For(panel) : null;
         }
 
+        /// <summary>
+        /// The game changed a save's tags (1.0.6001.4 and later). Right after this it calls the edited row's own
+        /// Setup, which puts the game's texts back, so the open panels redraw on the next frame, not now. The rewrite
+        /// also moves the save in a list sorted by time, so the redraw puts the focus back on <paramref name="slot"/>.
+        /// </summary>
+        public static void AfterTagsChanged(string slot)
+        {
+            try
+            {
+                if (!Active()) return;
+                foreach (var ui in ManagedPanel.All)
+                    if (ui.isActiveAndEnabled) ui.RefreshSoon(slot);
+            }
+            catch (Exception ex)
+            {
+                SaveManagerPlugin.LogWarn("Refreshing the list after a tag change failed (" + ex.GetType().Name + ": " + ex.Message + ")");
+            }
+        }
+
         private static void Warn(string what, Exception ex)
         {
             SaveManagerPlugin.LogWarn(what + " failed; using the game's own list (" + ex.GetType().Name + ": " + ex.Message + ")");

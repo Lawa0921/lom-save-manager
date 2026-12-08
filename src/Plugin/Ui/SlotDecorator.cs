@@ -37,6 +37,8 @@ namespace LoMSaveManager
         public GameObject Root;
         public Button Slot;
         public Button NativeDelete;
+        /// <summary>The row's own 標籤 button (load rows, game 1.0.6001.4 and later); null when the game has none.</summary>
+        public Button NativeTag;
         public Text Header;
         public Text[] Titles;
         public Text[] Times;
@@ -47,9 +49,15 @@ namespace LoMSaveManager
         {
             return new RowParts
             {
-                Root = row.gameObject, Slot = row.SlotButton, NativeDelete = row.DeleteButton, Header = LoadHeader(row),
+                Root = row.gameObject, Slot = row.SlotButton, NativeDelete = row.DeleteButton, NativeTag = TagButtonOf(row), Header = LoadHeader(row),
                 Titles = LoadTitles(row) ?? new Text[0], Times = LoadTimes(row) ?? new Text[0], Focus = LoadFocus(row), Star = LoadStar(row),
             };
+        }
+
+        private static Button TagButtonOf(LoadSlotPanel row)
+        {
+            var field = HookCatalog.LoadRowTagButton;
+            return field == null ? null : field.GetValue(row) as Button;
         }
 
         public static RowParts Of(SaveSlotPanel row)
@@ -65,19 +73,16 @@ namespace LoMSaveManager
     /// <summary>
     /// Turns the game's slot rows into the save manager's layout: the save's name replaces the in-game date
     /// in the big line (「（未命名）」 in grey when it has none), the date moves to the small line beside the real time,
-    /// and 命名 / 移動 / 刪除 (74x46 copies of the game's 刪除 frame) sit right of the row. The game's 傳奇NNN header,
+    /// and 命名 / 移動 / 刪除 (copies of the game's 刪除 frame) sit right of the row; where the game has its own 標籤
+    /// button (load rows, 1.0.6001.4 and later) it joins them between 移動 and 刪除. The game's 傳奇NNN header,
     /// NG+ star and green Focus strip stay as the game set them. Rows are reused, so every call fully restyles the row.
     /// </summary>
     internal static class SlotDecorator
     {
-        // Row-relative positions (the row is the game's 470x100 slot; the list column starts 15px further left).
-        private const float ButtonsY = 20f;
-        private const float RenameX = 467f;
-        private const float MoveX = 547f;
-        private const float DeleteX = 627f;
-        private const float ButtonW = 74f;
-        private const float ButtonH = 46f;
-        private const float ButtonFont = 23f;
+        // Row-relative positions (the row is the game's 470x100 slot; the list column starts 15px further left):
+        // see RowButtonLayout. A row with the game's 標籤 button has four places, any other row three.
+        private const float ButtonsY = RowButtonLayout.Top;
+        private const float ButtonH = RowButtonLayout.Height;
 
         private static readonly Color NewTitle = UiClone.Gold;
         private static readonly Color NewTitleHover = UiClone.Hex("#F1CF95");
@@ -93,6 +98,19 @@ namespace LoMSaveManager
             row.Root.name = "LSM.Row." + key;
 
             var buttons = state.Buttons(owner, row);
+            // Tagging rewrites the file, and a read-only session cannot record the new file as the same save (the name
+            // and category would be dropped later), so the game's 標籤 button is hidden then, like the other edits.
+            var tags = row.NativeTag != null && owner.Controller.CanEdit;
+            var layout = RowButtonLayout.For(tags ? 4 : 3);
+            var last = layout.Lefts.Length - 1;
+            UiClone.SizeFramedButton(buttons.Rename, layout.Lefts[0], ButtonsY, layout.Width, ButtonH, layout.FontSize);
+            UiClone.SizeFramedButton(buttons.Move, layout.Lefts[1], ButtonsY, layout.Width, ButtonH, layout.FontSize);
+            // The game shows its 標籤 button on every row that has a save; only a readable save keeps it here.
+            if (row.NativeTag != null)
+            {
+                row.NativeTag.gameObject.SetActive(tags && kind == RowKind.Save);
+                if (tags) UiClone.SizeFramedButton(row.NativeTag, layout.Lefts[2], ButtonsY, layout.Width, ButtonH, layout.FontSize);
+            }
             switch (kind)
             {
                 case RowKind.NewGame:
@@ -131,7 +149,7 @@ namespace LoMSaveManager
                     if (row.NativeDelete != null)
                     {
                         row.NativeDelete.gameObject.SetActive(true);
-                        UiClone.SizeFramedButton(row.NativeDelete, DeleteX, ButtonsY, ButtonW, ButtonH, ButtonFont);
+                        UiClone.SizeFramedButton(row.NativeDelete, layout.Lefts[last], ButtonsY, layout.Width, ButtonH, layout.FontSize);
                     }
                     break;
                 default:
@@ -142,6 +160,7 @@ namespace LoMSaveManager
                     for (var i = 0; i < row.Titles.Length; i++)
                     {
                         row.Titles[i].text = DisplayText.Plain(name) ?? owner.S("Slot.Unnamed");
+                        ClampRight(row.Root.transform, (RectTransform)row.Titles[i].transform, layout.TitleRight);
                         if (name != null) continue;
                         // Unnamed: smaller and grey; the hover copy stays bright.
                         row.Titles[i].resizeTextMaxSize = 30;
@@ -159,7 +178,7 @@ namespace LoMSaveManager
                     if (delete != null)
                     {
                         delete.gameObject.SetActive(true);
-                        UiClone.SizeFramedButton(delete, DeleteX, ButtonsY, ButtonW, ButtonH, ButtonFont);
+                        UiClone.SizeFramedButton(delete, layout.Lefts[last], ButtonsY, layout.Width, ButtonH, layout.FontSize);
                     }
                     if (buttons.Delete != null && row.NativeDelete == null) UiClone.SetTexts(buttons.Delete.gameObject, owner.DeleteLabel);
                     break;
@@ -167,13 +186,33 @@ namespace LoMSaveManager
             }
         }
 
-        /// <summary>The 命名 / 移動 / 刪除 buttons of a decorated row that are showing, left to right.</summary>
+        /// <summary>
+        /// Narrows <paramref name="rect"/> from the right (its left edge stays) so it ends at <paramref name="right"/>,
+        /// measured from the row's left edge. Does nothing when it already ends before that.
+        /// </summary>
+        private static void ClampRight(Transform row, RectTransform rect, float right)
+        {
+            if (rect.anchorMin.x != rect.anchorMax.x) return;
+            var corners = new Vector3[4];
+            rect.GetWorldCorners(corners); // bottom-left, top-left, top-right, bottom-right
+            var rowRect = (RectTransform)row;
+            var rowLeft = rowRect.rect.xMin;
+            var over = row.InverseTransformPoint(corners[2]).x - rowLeft - right;
+            if (over <= 0f) return;
+            var scale = rect.lossyScale.x == 0f ? 1f : row.lossyScale.x / rect.lossyScale.x;
+            over *= scale;
+            if (over >= rect.sizeDelta.x) return;
+            rect.sizeDelta = new Vector2(rect.sizeDelta.x - over, rect.sizeDelta.y);
+            rect.anchoredPosition = new Vector2(rect.anchoredPosition.x - rect.pivot.x * over, rect.anchoredPosition.y);
+        }
+
+        /// <summary>The 命名 / 移動 / 標籤 / 刪除 buttons of a decorated row that are showing, left to right.</summary>
         public static List<Selectable> RowButtons(RowParts row)
         {
             var result = new List<Selectable>();
             var state = row.Root.GetComponent<RowState>();
             if (state == null) return result;
-            foreach (var b in new[] { state.RenameButton, state.MoveButton, row.NativeDelete ?? state.DeleteButton })
+            foreach (var b in new[] { state.RenameButton, state.MoveButton, row.NativeTag, row.NativeDelete ?? state.DeleteButton })
                 if (b != null && b.gameObject.activeInHierarchy && b.IsInteractable()) result.Add(b);
             return result;
         }
@@ -262,13 +301,12 @@ namespace LoMSaveManager
                 if (RenameButton == null)
                 {
                     var template = owner.Kit.DeleteButton;
-                    RenameButton = UiClone.FramedButton(template, row.Root.transform, "LSM.Rename", "", ButtonFont, () => owner.BeginNameSave(Key, false));
-                    MoveButton = UiClone.FramedButton(template, row.Root.transform, "LSM.Move", "", ButtonFont, () => owner.BeginMoveSave(Key));
-                    UiClone.SizeFramedButton(RenameButton, RenameX, ButtonsY, ButtonW, ButtonH, ButtonFont);
-                    UiClone.SizeFramedButton(MoveButton, MoveX, ButtonsY, ButtonW, ButtonH, ButtonFont);
+                    // Sized and placed by Decorate, which knows how many buttons the row carries.
+                    RenameButton = UiClone.FramedButton(template, row.Root.transform, "LSM.Rename", "", 23f, () => owner.BeginNameSave(Key, false));
+                    MoveButton = UiClone.FramedButton(template, row.Root.transform, "LSM.Move", "", 23f, () => owner.BeginMoveSave(Key));
                     // The save panel's rows have no 刪除 of their own.
                     if (row.NativeDelete == null)
-                        DeleteButton = UiClone.FramedButton(template, row.Root.transform, "LSM.Delete", "", ButtonFont, () => owner.BeginDeleteSave(Key));
+                        DeleteButton = UiClone.FramedButton(template, row.Root.transform, "LSM.Delete", "", 23f, () => owner.BeginDeleteSave(Key));
                 }
                 return new ButtonSet { Rename = RenameButton, Move = MoveButton, Delete = DeleteButton };
             }
