@@ -180,6 +180,38 @@ namespace LoMSaveManager
             get { return Resolved<MethodInfo>(SaveSystemType, "GetUserFolder"); }
         }
 
+        /// <summary>
+        /// SaveSystem.SetSaveTags(string, IEnumerable&lt;string&gt;), which rewrites a save in place to store its tags;
+        /// null on a game build without save tags (before 1.0.6001.4). Optional: its absence disables nothing.
+        /// </summary>
+        public MethodInfo SetSaveTags { get; private set; }
+
+        /// <summary>LoadSlotPanel._tagButton (the row's own 標籤 button); null on a game build without save tags.</summary>
+        public static FieldInfo LoadRowTagButton
+        {
+            get
+            {
+                if (!_tagButtonLooked)
+                {
+                    _tagButtonLooked = true;
+                    try
+                    {
+                        var type = AccessTools.TypeByName(LoadSlotPanelType);
+                        var field = type == null ? null : type.GetField("_tagButton", Declared);
+                        _tagButton = field != null && field.FieldType.FullName == Button ? field : null;
+                    }
+                    catch (Exception)
+                    {
+                        _tagButton = null;
+                    }
+                }
+                return _tagButton;
+            }
+        }
+
+        private static bool _tagButtonLooked;
+        private static FieldInfo _tagButton;
+
         /// <summary>Looks every member up. Never throws: a member that cannot be examined counts as missing.</summary>
         public static HookCatalog Resolve()
         {
@@ -194,7 +226,28 @@ namespace LoMSaveManager
 
             var catalog = new HookCatalog(targets);
             foreach (var pair in resolved) catalog._resolved[pair.Key] = pair.Value;
+            catalog.SetSaveTags = FindSetSaveTags();
             return catalog;
+        }
+
+        private static MethodInfo FindSetSaveTags()
+        {
+            try
+            {
+                var type = AccessTools.TypeByName(SaveSystemType);
+                if (type == null) return null;
+                var matches = type.GetMethods(Declared).Where(method =>
+                {
+                    if (method.Name != "SetSaveTags" || method.IsAbstract || method.ContainsGenericParameters) return false;
+                    var parameters = method.GetParameters();
+                    return parameters.Length == 2 && parameters[0].ParameterType.FullName == Text;
+                }).ToArray();
+                return matches.Length == 1 ? matches[0] : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         private T Resolved<T>(string typeName, string name) where T : MemberInfo

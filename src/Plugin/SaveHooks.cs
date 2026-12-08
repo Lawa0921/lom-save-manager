@@ -19,10 +19,14 @@ namespace LoMSaveManager
             var after = Hook(nameof(AfterSaveGameData));
             var afterDelete = Hook(nameof(AfterDeleteSaveData));
             var afterNewGame = Hook(nameof(AfterNewGameData));
+            var beforeTags = Hook(nameof(BeforeSetSaveTags));
+            var afterTags = Hook(nameof(AfterSetSaveTags));
 
             harmony.Patch(catalog.SaveGameData, prefix: before, postfix: after);
             harmony.Patch(catalog.DeleteSaveData, postfix: afterDelete);
             harmony.Patch(catalog.NewGameData, postfix: afterNewGame);
+            // Game 1.0.6001.4 and later: editing a save's tags rewrites its file.
+            if (catalog.SetSaveTags != null) harmony.Patch(catalog.SetSaveTags, prefix: beforeTags, postfix: afterTags);
         }
 
         private static HarmonyMethod Hook(string name)
@@ -62,6 +66,41 @@ namespace LoMSaveManager
             {
                 SaveManagerPlugin.LogWarn("Save bookkeeping (after) failed for slot '" + __0 + "': " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// SaveSystem.SetSaveTags(string slot, tags), before the game rewrites the save with its new tags: notes the
+        /// slot's name and category while the old file is still on disk (the rewrite changes the file's hash).
+        /// </summary>
+        private static void BeforeSetSaveTags(object __instance, string __0, out OwnWriteTicket __state)
+        {
+            __state = null;
+            try
+            {
+                var runtime = SaveManagerRuntime.Current;
+                if (runtime.EnsureReady(__instance)) __state = runtime.Session.BeforeRewrite(__0);
+            }
+            catch (Exception ex)
+            {
+                SaveManagerPlugin.LogWarn("Tag bookkeeping (before) failed for slot '" + __0 + "': " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// SaveSystem.SetSaveTags, after the rewrite: the slot keeps its name and category under the new file stamp,
+        /// and the open load panel redraws its rows (the game is about to reset the edited row to its own texts).
+        /// </summary>
+        private static void AfterSetSaveTags(string __0, OwnWriteTicket __state)
+        {
+            try
+            {
+                if (__state != null) SaveManagerRuntime.Current.Session.AfterRewrite(__state);
+            }
+            catch (Exception ex)
+            {
+                SaveManagerPlugin.LogWarn("Tag bookkeeping (after) failed for slot '" + __0 + "': " + ex.Message);
+            }
+            PanelHooks.AfterTagsChanged(__0);
         }
 
         /// <summary>SaveSystem.DeleteSaveData(string slot), after the delete: forgets the slot's name and category.</summary>
