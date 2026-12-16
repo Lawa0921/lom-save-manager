@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using HarmonyLib;
 using Mortal.Core;
 using UnityEngine;
@@ -29,7 +30,6 @@ namespace LoMSaveManager
         private static readonly AccessTools.FieldRef<SaveGamePanel, Transform> SaveContainer = AccessTools.FieldRefAccess<SaveGamePanel, Transform>("_slotContainer");
         private static readonly AccessTools.FieldRef<SaveGamePanel, SaveSlotPanel[]> SaveSlots = AccessTools.FieldRefAccess<SaveGamePanel, SaveSlotPanel[]>("_saveSlots");
 
-        private static readonly AccessTools.FieldRef<LoadSlotPanel, GameSave> LoadData = AccessTools.FieldRefAccess<LoadSlotPanel, GameSave>("_currentData");
         private static readonly AccessTools.FieldRef<LoadSlotPanel, Text[]> LoadTitles = AccessTools.FieldRefAccess<LoadSlotPanel, Text[]>("_titleText");
         private static readonly AccessTools.FieldRef<LoadSlotPanel, Text[]> LoadTimes = AccessTools.FieldRefAccess<LoadSlotPanel, Text[]>("_timeText");
         private static readonly AccessTools.FieldRef<LoadSlotPanel, GameObject> LoadStar = AccessTools.FieldRefAccess<LoadSlotPanel, GameObject>("_newGamePlusIcon");
@@ -37,7 +37,9 @@ namespace LoMSaveManager
         private static readonly AccessTools.FieldRef<LoadSlotPanel, LoadGameSlot> LoadSlotMarker = AccessTools.FieldRefAccess<LoadSlotPanel, LoadGameSlot>("_loadGameSlot");
         private static readonly AccessTools.FieldRef<SaveSlotPanel, GameObject> SaveStar = AccessTools.FieldRefAccess<SaveSlotPanel, GameObject>("_newGamePlusIcon");
         private static readonly AccessTools.FieldRef<SaveSlotPanel, GameObject> SaveFocus = AccessTools.FieldRefAccess<SaveSlotPanel, GameObject>("_focusObj");
-        private static readonly AccessTools.FieldRef<SaveSlotPanel, GameSave> SaveData = AccessTools.FieldRefAccess<SaveSlotPanel, GameSave>("_currentData");
+        // The row's _currentData changed type in release_1.0.6001.5 (GameSave -> SaveSlotSummary); only cleared, so untyped.
+        private static readonly FieldInfo LoadData = AccessTools.Field(typeof(LoadSlotPanel), "_currentData");
+        private static readonly FieldInfo SaveData = AccessTools.Field(typeof(SaveSlotPanel), "_currentData");
         private static readonly AccessTools.FieldRef<SaveSlotPanel, Text[]> SaveTitles = AccessTools.FieldRefAccess<SaveSlotPanel, Text[]>("_titleText");
         private static readonly AccessTools.FieldRef<SaveSlotPanel, Text[]> SaveTimes = AccessTools.FieldRefAccess<SaveSlotPanel, Text[]>("_timeText");
 
@@ -88,7 +90,7 @@ namespace LoMSaveManager
                 catch (Exception)
                 {
                     MarkBroken(row.SlotButton, LoadTitles(row), LoadTimes(row), LoadStar(row), LoadFocus(row));
-                    LoadData(row) = null;
+                    LoadData.SetValue(row, null);
                     // Keep the delete button (and say the row is not empty, so the delete hotkey works too): a broken
                     // save can still be deleted. Its row cannot be clicked, so it can never be mistaken for an empty
                     // slot (which would start a new game over it).
@@ -126,7 +128,7 @@ namespace LoMSaveManager
                 {
                     // Not clickable: with no data the game would save over it without asking.
                     MarkBroken(row.SlotButton, SaveTitles(row), SaveTimes(row), SaveStar(row), SaveFocus(row));
-                    SaveData(row) = null;
+                    SaveData.SetValue(row, null);
                     throw;
                 }
             });
@@ -305,7 +307,8 @@ namespace LoMSaveManager
     }
 
     /// <summary>
-    /// How long one list rebuild took: each row's Setup() (the game reads and deserializes that save file) and the
+    /// How long one list rebuild took: each row's Setup() (the game reads and deserializes that save file;
+    /// from release_1.0.6001.5 only when its cached summary is stale) and the
     /// whole rebuild. Logged at debug level and shown by <see cref="SaveManagerDiagnostics"/>; nothing depends on it.
     /// </summary>
     internal sealed class RebuildTiming

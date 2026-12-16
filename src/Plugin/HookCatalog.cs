@@ -21,7 +21,6 @@ namespace LoMSaveManager
         private const string Transform = "UnityEngine.Transform";
         private const string Button = "UnityEngine.UI.Button";
         private const string Texts = "UnityEngine.UI.Text[]";
-        private const string GameSave = "Mortal.Core.GameSave";
         private const string TextType = "UnityEngine.UI.Text";
         private const string CommonPanel = "Mortal.Core.CommonPanel";
         private const string InputButtonType = "Mortal.Core.InputButton";
@@ -52,6 +51,7 @@ namespace LoMSaveManager
             public string[] Parameters; // methods only (full names)
             public bool Static;         // a static member (instance otherwise)
             public bool Setter;         // properties: the mod also sets it
+            public Func<string, bool> FieldTypeOk; // fields: accepts several types (ValueType is then only for display)
         }
 
         // Every member the hooks patch, read through reflection or call. A game that lacks any of them is left untouched.
@@ -95,7 +95,7 @@ namespace LoMSaveManager
             Method(LoadSlotPanelType, "Setup", Void),
             Property(LoadSlotPanelType, "SlotButton", Button),
             Property(LoadSlotPanelType, "DeleteButton", Button),
-            Field(LoadSlotPanelType, "_currentData", GameSave),
+            RowData(LoadSlotPanelType),
             Field(LoadSlotPanelType, "_titleText", Texts),
             Field(LoadSlotPanelType, "_timeText", Texts),
             Field(LoadSlotPanelType, "_slotText", TextType),
@@ -107,7 +107,7 @@ namespace LoMSaveManager
             Method(SaveSlotPanelType, "Setup", Void),
             Method(SaveSlotPanelType, "SelectButton", Void),
             Property(SaveSlotPanelType, "SlotButton", Button),
-            Field(SaveSlotPanelType, "_currentData", GameSave),
+            RowData(SaveSlotPanelType),
             Field(SaveSlotPanelType, "_titleText", Texts),
             Field(SaveSlotPanelType, "_timeText", Texts),
             Field(SaveSlotPanelType, "_slotText", TextType),
@@ -270,7 +270,9 @@ namespace LoMSaveManager
                     case Kind.Field:
                     {
                         var field = type.GetField(spec.Name, Flags(spec));
-                        return field != null && field.FieldType.FullName == spec.ValueType ? field : null;
+                        if (field == null) return null;
+                        var fieldType = field.FieldType.FullName;
+                        return (spec.FieldTypeOk != null ? spec.FieldTypeOk(fieldType) : fieldType == spec.ValueType) ? field : null;
                     }
                     case Kind.Property:
                     {
@@ -337,6 +339,14 @@ namespace LoMSaveManager
         private static Spec Field(string type, string name, string fieldType)
         {
             return new Spec { TypeName = type, Kind = Kind.Field, Name = name, ValueType = fieldType };
+        }
+
+        // A row's _currentData: GameSave up to release_1.0.6001.4, SaveSlotSummary from 6001.5 (see GameShapes).
+        private static Spec RowData(string type)
+        {
+            var spec = Field(type, "_currentData", GameShapes.RowDataTypes[0]);
+            spec.FieldTypeOk = GameShapes.IsRowDataType;
+            return spec;
         }
 
         private static Spec Property(string type, string name, string propertyType)

@@ -1,6 +1,6 @@
 # 活俠傳 (Legend of Mortal) 存讀檔內部結構參考
 
-- 對象版本：Steam `release_1.0.6001.0`（下文的行號與 prefab 編號取自這版；`release_1.0.6001.4` 的差異見第 7 節）；Unity `2020.3.49f1`（`globalgamemanagers` BuildSettings）；Mono 後端。
+- 對象版本：Steam `release_1.0.6001.0`（下文的行號與 prefab 編號取自這版；`release_1.0.6001.4` 的差異見第 7 節、`release_1.0.6001.5` 見第 8 節）；Unity `2020.3.49f1`（`globalgamemanagers` BuildSettings）；Mono 後端。
 - 已安裝 BepInEx：`6.0.0-be.697`（`BepInEx\core\BepInEx.Unity.Mono.dll` ProductVersion）。
 - 調查日期：2026-11-09。全部為唯讀調查，未啟動遊戲，未修改遊戲或存檔資料夾。
 
@@ -192,7 +192,7 @@ SaveSlotPanel: string _slot="001"; Text _slotText; Text[] _titleText; Text[] _ti
 ```
 - `SaveGamePanel.Awake` 一樣會 `CreateSlot()`（同樣先 Destroy 再 Instantiate，沒有 pooling），然後 `SetButtonNavigation()`。
   SaveGamePanel 的 GameObject 在場景裡是 inactive，所以 Awake 要等第一次開啟時才跑 [scene: level2 `(inactive)`]。
-- `SaveSlotPanel.Awake()` 也會呼叫 `Setup()`。所以 Instantiate 的當下會先用預設的 `_slot="001"` 讀一次 `Save_001.dat`，`SetSlot(i)` 之後再讀一次自己的檔案。**每一格會讀兩次。**
+- `SaveSlotPanel.Awake()` 也會呼叫 `Setup()`。所以 Instantiate 的當下會先用預設的 `_slot="001"` 讀一次 `Save_001.dat`，`SetSlot(i)` 之後再讀一次自己的檔案。**每一格會讀兩次。**（6001.5 起已拿掉這個 `Awake()`，見第 8 節。）
 - 點擊流程：`Slot` 按鈕的 onClick 是 `SaveSlotPanel.OnTitleClick()`。有資料時 `_confirmEvent.Raise(_slot)`，沒資料時 `_saveEvent.Raise(_slot)`。
   這兩個事件是 ScriptableObject `StringGameEvent`（`OBB.Framework.ScriptableEvent`，asset 在 sharedassets2 #3749 和 #3748）。
   SaveGamePanel 的 GameObject 上掛了兩個 `StringGameEventListener` [scene]：
@@ -278,6 +278,7 @@ SaveSlotPanel: string _slot="001"; Text _slotText; Text[] _titleText; Text[] _ti
 3. **效能**：沒有 pooling 也沒有虛擬化，每格是一個完整的 GameObject，並且要對整份 `GameSave` 做 BinaryFormatter 反序列化。
    - LoadGamePanel 在 Awake 讀 N 檔，每次開啟又讀 N+4 檔。
    - SaveGamePanel 在 Awake 讀 2N 檔（`SaveSlotPanel.Awake` 會先讀一次 `001`），每次開啟又讀 N 檔。
+   - （6001.5 起改讀快取的摘要，檔案沒變就不再反序列化，`SaveSlotPanel.Awake` 也不讀了，見第 8 節。）
    - 讀取都在主執行緒同步進行。以每檔大約 100 KB 估，幾百格開一次面板可能要卡幾秒（估計值，**沒有實測**）。
 4. **`_focusObj`、Recent 依賴 `CurrentSlot`**；存檔不會改 `CurrentSlot`（2.4）。
 5. **Header 寬 120px**：`傳奇1000`（四位數）在 25pt 下大約 2×25+4×13≈102px，應該放得下；五位數以上或自訂長名稱會 Wrap 或被截掉 (未確認)。
@@ -337,3 +338,13 @@ SaveSlotPanel: string _slot="001"; Text _slotText; Text[] _titleText; Text[] _ti
   - postfix 之後下一幀重畫面板（`ManagedPanel.RefreshSoon`），蓋掉遊戲那次 `Setup()`。
   - 列上按鈕由 `RowButtonLayout` 排：有標籤鈕時四顆（命名／移動／標籤／刪除），否則三顆。
   - 複製列（分類欄、移動對話框）時，`UiClone.Strip` 先把標籤鈕和標籤列刪掉。
+
+## 8. `release_1.0.6001.5` 的差異（存檔摘要快取）[2026-12-16 反編譯，對照 6001.4]
+
+- `Mortal.Core.dll` 有改的檔案：`SaveSystem`、`LoadSlotPanel`、`SaveSlotPanel`、`AutoSaveSlotPanel`、`RecentSaveSlotPanel`、`MissionManagerData`、`TitleManager`、`GameOverController`、`LevelTestMode`；新增 `SaveSlotSummary`、`AutoSaveSlotSummary`。
+- 存讀檔列不再持有整個 `GameSave`：`LoadSlotPanel` / `SaveSlotPanel` / `RecentSaveSlotPanel` 的 `_currentData` 改成 `SaveSlotSummary`（只有 `TimeTick`、`IsDemo`、`NewGamePlus`、年/月/旬、`Tags`），`AutoSaveSlotPanel` 的改成 `AutoSaveSlotSummary`（`Slot` + `Save`）。
+- `SaveSystem.GetSaveSlotSummary(string)` / `GetAutoSaveSlotSummary(string)`：依檔案路徑快取摘要，**以 `LastWriteTimeUtc` + 檔案長度判斷是否失效**；`ExecuteSaveData`（含 `SaveGameData`、`SetSaveTags`）和 `DeleteSaveData` 會先清掉該檔的快取。讀檔失敗（反序列化丟例外）時不快取、例外照樣往外丟，所以列的 `Setup()` 遇到壞檔仍會丟例外。
+- `SaveSlotPanel.Awake()` 不再呼叫 `Setup()`（插件本來就在 `SetSlot` 後自己呼叫 `Setup()`）。
+- `MissionManagerData.UpdateCheckMissions()` 改成 `UpdateCheckMissions(bool fromLoad = false)`（插件沒用到）。
+- 插件的對應（0.1.4）：0.1.3 要求 `_currentData` 型別是 `GameSave`，在這版會整個停用。現在 `HookCatalog` 接受 `GameSave` 或 `SaveSlotSummary`（`GameShapes.RowDataTypes`），`SlotListBuilder` 只在壞檔列上把它清成 null，改用不綁型別的 `FieldInfo`。其他必要成員簽章都沒變。
+- 注意：摘要快取只看時間和長度。插件不會改 `.dat`，所以不受影響；若之後要「記住原本的存檔時間」而改回檔案時間，只要遊戲在改回之前已用新時間重填快取，之後同長度的檔就可能被當成沒變、顯示舊摘要（範圍很窄，但要注意）。

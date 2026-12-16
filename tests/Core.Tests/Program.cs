@@ -15,6 +15,7 @@ namespace LoMSaveManager.Tests
             SaveCatalogTests.Run(Test);
             StringsTests.Run(Test);
             HookTargetsTests.Run(Test);
+            GameShapesTests.Run(Test);
             SlotFilesTests.Run(Test);
             OwnWriteTests.Run(Test);
             SaveSessionTests.Run(Test);
